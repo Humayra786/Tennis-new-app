@@ -149,7 +149,7 @@ footer{display:flex;align-items:center;justify-content:center;gap:10px;color:var
 <main id="v"></main>
 <footer><span class="bowi"></span>Game, set, match<span class="bowi"></span></footer>
 <script>
-var PTS=3,tab="Groups",timer=null,last="",admin=false,who="",armed=false,armGen=false,satView="div";
+var PTS=3,tab="Groups",timer=null,last="",admin=false,who="",armed=false,armGen=false,armWd="",satView="div";
 var HOLD_WAVE1=["Humayra Moolla","Shabnum Motala","Fatima Bibi Gaffar"];
 function tabs(){return admin?["Groups","Standings","Divisions","Setup"]:["Groups","Standings","Divisions","Admin"]}
 /* ---------- the set draw: groups and Friday fixtures, the same for everyone ---------- */
@@ -159,14 +159,25 @@ function preset(){
  return{v:3,players:names.map(function(n,i){return{id:"p"+i,name:n}}),groups:[["p0","p1","p2","p3"],["p4","p5","p6","p7"],["p8","p9","p10"]],
   matches:fx.map(function(f){return{id:"Fw"+f[1]+"c"+f[2],g:f[0],day:"Fri",w:f[1],c:f[2],a:f[3],b:f[4],sc:""}}),
   ko:{},tb:{},set:{shuffle:1,draw:2}}}
-var blank=preset;
+var blank=function(){return wd(preset())};
 function norm(s){if(!(s&&s.v===3&&s.groups&&s.matches))return blank();s.ko=s.ko||{};s.tb=s.tb||{};s.set=s.set||{};
  /* an older saved draw with no scores entered is replaced by the set draw */
  var scored=s.matches.some(function(m){return m.sc})||Object.keys(s.ko).some(function(k){return s.ko[k]});
- return s.set.draw===2||scored?s:blank()}
+ return wd(s.set.draw===2||scored?s:blank())}
 var S=blank();
 try{var raw=localStorage.getItem("tt");if(raw){var p0=JSON.parse(raw);if(p0&&p0.v===3){S=norm(p0);last=raw}}}catch(e){}
 function esc(x){return String(x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+/* ---------- withdrawn players: removed from tables, rankings and divisions; unplayed matches stay blank; entered scores are kept ---------- */
+function wd(s){s.out=s.out||[];s.set=s.set||{};
+ if(!s.set.wd){s.set.wd=1;var p=s.players.find(function(x){return tmatch(x.name,"Maryam Bera")});if(p&&s.out.indexOf(p.id)<0)s.out.push(p.id)}
+ if(!s.set.wd2){s.set.wd2=1;s.matches.forEach(function(m){if(s.out.indexOf(m.a)>-1||s.out.indexOf(m.b)>-1)m.sc=""})}
+ return s}
+function isOut(id){return(S.out||[]).indexOf(id)>-1}
+function nActive(){return S.players.length-(S.out||[]).length}
+function blankM(m){return!m.sc&&(isOut(m.a)||isOut(m.b))}
+function nSc(id){return S.matches.filter(function(m){return m.sc&&(m.a===id||m.b===id)}).length}
+function liveMs(){return S.matches.filter(function(m){return!blankM(m)})}
+function dnm(m,id){return isOut(id)?(m.sc?nm(id)+" (withdrawn)":"\u2014"):nm(id)}
 function nm(id){var p=S.players.find(function(p){return p.id===id});return p?p.name:"?"}
 function code(id){for(var g=0;g<S.groups.length;g++){var i=S.groups[g].indexOf(id);if(i>-1)return String.fromCharCode(65+g)+(i+1)}return""}
 function save(){var j=JSON.stringify(S);last=j;try{localStorage.setItem("tt",j)}catch(e){}
@@ -186,10 +197,11 @@ function hasScores(){return S.matches.some(function(m){return m.sc})||Object.key
 /* ---------- ranking: win %, average games difference, average games won, then head-to-head ---------- */
 function rr(v){return Math.round(v*1e6)}
 function rank(ids,ms,pfx){var T={},H={};
+ ids=ids.filter(function(id){return!isOut(id)});
  ids.forEach(function(id){T[id]={id:id,P:0,W:0,L:0,GF:0,GA:0,form:[]}});
- ms.forEach(function(m){var A=T[m.a],B=T[m.b];if(!A||!B)return;var r=parse(m.sc);if(!r.done)return;
-  A.P++;B.P++;A.GF+=r.a;A.GA+=r.b;B.GF+=r.b;B.GA+=r.a;
-  var wa=r.win==="a",w=wa?A:B,l=wa?B:A;w.W++;l.L++;w.form.push("W");l.form.push("L");H[w.id+">"+l.id]=1});
+ ms.forEach(function(m){var A=T[m.a],B=T[m.b];if(!A&&!B)return;if(!(A&&B)&&!(isOut(m.a)||isOut(m.b)))return;var r=parse(m.sc);if(!r.done)return;
+  if(A){A.P++;A.GF+=r.a;A.GA+=r.b}if(B){B.P++;B.GF+=r.b;B.GA+=r.a}
+  var wa=r.win==="a",w=wa?A:B,l=wa?B:A;if(w){w.W++;w.form.push("W")}if(l){l.L++;l.form.push("L")}if(w&&l)H[w.id+">"+l.id]=1});
  var rows=ids.map(function(id){var r=T[id];r.D=r.GF-r.GA;r.Pts=r.W*PTS;r.wp=r.P?r.W/r.P:0;r.ad=r.P?r.D/r.P:0;r.ag=r.P?r.GF/r.P:0;
   r.key=rr(r.wp)+"|"+rr(r.ad)+"|"+rr(r.ag);return r});
  var size={};rows.forEach(function(r){size[r.key]=(size[r.key]||0)+1});
@@ -206,7 +218,7 @@ function rank(ids,ms,pfx){var T={},H={};
 function allIds(){return S.players.map(function(p){return p.id})}
 function overall(){return rank(allIds(),S.matches,"o:")}
 function nGroupDone(){return S.matches.filter(function(m){return parse(m.sc).done}).length}
-function allDone(){return S.matches.length>0&&nGroupDone()===S.matches.length}
+function allDone(){return liveMs().length>0&&nGroupDone()===liveMs().length}
 function gDone(gi){return S.matches.filter(function(m){return m.g===gi&&parse(m.sc).done}).length}
 
 /* ---------- the plan from the tournament format ---------- */
@@ -233,7 +245,18 @@ var DIV14=[
  {id:"brf",d:"Bronze",k:"bz",t:"Final",s:"final",w:3,c:2,a:{bro:1},b:{bro:2}},
  {id:"gf",d:"Gold",k:"gd",t:"Final",s:"final",w:4,c:1,a:{win:"gsf1"},b:{win:"gsf2"}},
  {id:"slf",d:"Silver",k:"sv",t:"Final",s:"final",w:4,c:2,a:{win:"ssf1"},b:{win:"ssf2"}}];
-function divs(){return S.players.length===14?DIV14:DIV11}
+var DIV13=[
+ {id:"sip",d:"Silver",k:"sv",t:"Play-in",s:"PI",w:1,c:1,a:{seed:12},b:{seed:13}},
+ {id:"plsf1",d:"Platinum",k:"pl",t:"Semi-final 1",s:"SF1",w:1,c:2,a:{seed:1},b:{seed:4}},
+ {id:"plsf2",d:"Platinum",k:"pl",t:"Semi-final 2",s:"SF2",w:1,c:3,a:{seed:2},b:{seed:3}},
+ {id:"gsf1",d:"Gold",k:"gd",t:"Semi-final 1",s:"SF1",w:2,c:1,a:{seed:5},b:{seed:8}},
+ {id:"gsf2",d:"Gold",k:"gd",t:"Semi-final 2",s:"SF2",w:2,c:2,a:{seed:6},b:{seed:7}},
+ {id:"ssf2",d:"Silver",k:"sv",t:"Semi-final 2",s:"SF2",w:2,c:3,a:{sil:2},b:{sil:3}},
+ {id:"ssf1",d:"Silver",k:"sv",t:"Semi-final 1",s:"SF1",w:3,c:1,a:{sil:1},b:{win:"sip"}},
+ {id:"plf",d:"Platinum",k:"pl",t:"Final",s:"final",w:3,c:2,a:{win:"plsf1"},b:{win:"plsf2"}},
+ {id:"gf",d:"Gold",k:"gd",t:"Final",s:"final",w:4,c:1,a:{win:"gsf1"},b:{win:"gsf2"}},
+ {id:"slf",d:"Silver",k:"sv",t:"Final",s:"final",w:4,c:2,a:{win:"ssf1"},b:{win:"ssf2"}}];
+function divs(){if(S.players.length===14&&nActive()===13)return DIV13;var D=S.players.length===14?DIV14:DIV11,n=nActive();return D.filter(function(d){return seedN(d.a)<=n&&seedN(d.b)<=n})}
 function dv(id){return divs().find(function(x){return x.id===id})}
 
 /* ---------- the draw ---------- */
@@ -309,7 +332,7 @@ function gen(entries,shuffle){
  fx.forEach(function(row,wi){row.forEach(function(m,ci){
   ms.push({id:"Fw"+(wi+1)+"c"+(ci+1),g:m.g,day:"Fri",w:wi+1,c:ci+1,a:m.a,b:m.b,sc:""})})});
  S.players=ps;S.groups=gs;S.matches=ms;S.ko={};S.tb={};
- S.set={shuffle:shuffle?1:0,draw:2};
+ S.set={shuffle:shuffle?1:0,draw:2,wd:1};S.out=[];
  return null}
 
 /* ---------- waves, days and seeding zones ---------- */
@@ -318,7 +341,7 @@ function FW(){var g=GW();return S.set&&S.set.fw?Math.min(S.set.fw,g):(g>5?7:g)}
 function D1(){return(S.set&&S.set.d1)||"Saturday"}
 function D2(){return(S.set&&S.set.d2)||"Monday"}
 function dayOf(w){return w<=FW()?D1():D2()}
-function zoneOf(i){return i<4?"pl":i<8?"gd":(S.players.length>=14&&i>=12)?"bz":"sv"}
+function zoneOf(i){return i<4?"pl":i<8?"gd":(S.players.length>=14&&nActive()>=14&&i>=12)?"bz":"sv"}
 
 /* ---------- adding players to the current draw ---------- */
 function pickOne(a){return a[Math.floor(Math.random()*a.length)]}
@@ -416,21 +439,21 @@ function rrRows(k){var i=RR[k];if(!allDone()||(k==="bz"&&S.players.length<14))re
 function rrDone(k){return allDone()&&(k!=="bz"||S.players.length>=14)&&RR[k].m.every(function(id){return dDone(dv(id))})}
 
 /* ---------- shared view pieces ---------- */
-function matchRow(id,a,b,sc,o){o=o||{};var r=parse(sc),ready=o.ready!==false;
- var st=!ready?"waiting":r.bad?"check score":r.done?"final":r.live?"live":"upcoming";
- var cls=!ready?"":r.done?"done":r.live?"live":"";
+function matchRow(id,a,b,sc,o){o=o||{};var r=parse(sc),ready=o.ready!==false,bl=!!o.blank;
+ var st=bl?"no match":!ready?"waiting":r.bad?"check score":r.done?"final":r.live?"live":"upcoming";
+ var cls=bl||!ready?"":r.done?"done":r.live?"live":"";
  return'<div class="m">'+(o.court||o.tag?'<div class="meta">'+(o.court?'<span class="crt">'+esc(o.court)+'</span>':'')+(o.tag?'<span>'+esc(o.tag)+'</span>':'')+'</div>':'')+
  '<div><span class="pl'+(r.win==="a"?' w':'')+'">'+esc(a)+(o.ac?'<small>'+o.ac+'</small>':'')+'</span><span class="vs">vs</span><span class="pl'+(r.win==="b"?' w':'')+'">'+esc(b)+(o.bc?'<small>'+o.bc+'</small>':'')+'</span></div>'+
  '<span class="b '+cls+'">'+st+'</span>'+
- (ready&&(r.done||r.live)?'<div class="sets"><span class="set">'+r.a+'–'+r.b+(r.tb?'<sup>('+esc(r.tb)+')</sup>':'')+'</span></div>':'')+
- (admin&&ready?'<input type="text" data-id="'+id+'" value="'+esc(sc||"")+'" placeholder="Score, e.g. 6-4"'+(r.bad?' class="bad"':'')+' aria-label="Score">':'')+'</div>'}
+ (ready&&!bl&&(r.done||r.live)?'<div class="sets"><span class="set">'+r.a+'–'+r.b+(r.tb?'<sup>('+esc(r.tb)+')</sup>':'')+'</span></div>':'')+
+ (admin&&ready&&!bl?'<input type="text" data-id="'+id+'" value="'+esc(sc||"")+'" placeholder="Score, e.g. 6-4"'+(r.bad?' class="bad"':'')+' aria-label="Score">':'')+'</div>'}
 function formDots(r){var f=r.form.slice(-5).map(function(x){return'<i class="'+(x==="L"?'l':'')+'" title="'+(x==="W"?'Won':'Lost')+'"></i>'}).join("");return f?'<span class="frm">'+f+'</span>':''}
 function tiePanel(rows,pfx,done){if(!done)return"";var t=rows.filter(function(r){return r.unres});if(!t.length)return"";
  var names=t.map(function(r){return esc(nm(r.id))}).join(", ");
  if(!admin)return'<div class="warn">'+names+' are level on every measure, so the organiser will settle the order before the divisions start.</div>';
  return'<div class="warn">'+names+' are level on win percentage, average games difference and average games won, and head-to-head can’t separate them. Tap the players from highest to lowest to set the order.<div class="tb">'+
  t.map(function(r){return'<button class="btn g sm" data-tb="'+pfx+r.id+'">'+esc(nm(r.id))+(S.tb[pfx+r.id]?' ✓':'')+'</button>'}).join("")+'<button class="btn g sm" data-tbclear="'+pfx+'">Clear</button></div></div>'}
-function whoCard(){var opts=S.players.slice().sort(function(a,b){return a.name<b.name?-1:1}).map(function(p){return'<option value="'+p.id+'"'+(p.id===who?' selected':'')+'>'+esc(p.name)+'</option>'}).join("");
+function whoCard(){var opts=S.players.filter(function(p){return!isOut(p.id)}).sort(function(a,b){return a.name<b.name?-1:1}).map(function(p){return'<option value="'+p.id+'"'+(p.id===who?' selected':'')+'>'+esc(p.name)+'</option>'}).join("");
  return'<div class="card"><label for="who" style="margin-top:0">Show matches for</label><select id="who"><option value="">Everyone</option>'+opts+'</select></div>'}
 function banner(n,title,sub,status,cls,pct,cap){
  return'<div class="stage"><div class="no">'+n+'</div><div class="st">Stage '+n+' of 3</div><div class="sn">'+title+'</div><span class="b '+cls+'">'+status+'</span><div class="sd">'+sub+'</div><div class="bar"><i style="width:'+Math.round(pct)+'%"></i></div><div class="barcap">'+cap+'</div></div>'}
@@ -438,33 +461,33 @@ function empty(){return'<div class="card note">'+(admin?'No draw yet. Open <b>Se
 function zoneMap(){var m={};if(!nGroupDone())return m;overall().forEach(function(r,i){m[r.id]="d-"+zoneOf(i)});return m}
 function gNames(){return S.groups.map(function(_,i){return String.fromCharCode(65+i)})}
 function legend(){var N=S.players.length,big=N>=14;
- return'<div class="legend" style="margin:0 0 6px"><span>Bar colour shows the division a player is on track for:</span><span><span class="chip pl">Platinum</span>1st to 4th</span><span><span class="chip gd">Gold</span>5th to 8th</span><span><span class="chip sv">Silver</span>9th to '+(big?'12th':N+'th')+'</span>'+(big?'<span><span class="chip bz">Bronze</span>13th and 14th</span>':'')+'</div>'}
+ return'<div class="legend" style="margin:0 0 6px"><span>Bar colour shows the division a player is on track for:</span><span><span class="chip pl">Platinum</span>1st to 4th</span><span><span class="chip gd">Gold</span>5th to 8th</span><span><span class="chip sv">Silver</span>9th to '+(big?(nActive()>=14?'12th':'13th'):N+'th')+'</span>'+(big&&nActive()>=14?'<span><span class="chip bz">Bronze</span>'+(nActive()>=14?'13th and 14th':'13th')+'</span>':'')+'</div>'}
 
 /* ---------- Stage 1: group stage ---------- */
 function vGroups(){if(!S.groups.length)return empty();
- var n=nGroupDone(),tot=S.matches.length,zm=zoneMap(),h="",gw=GW(),fw=FW(),gn=gNames();
+ var n=nGroupDone(),tot=liveMs().length,zm=zoneMap(),h="",gw=GW(),fw=FW(),gn=gNames();
  h+=banner(1,"Group stage",(gw>fw?D1()+" and "+D2()+" morning":D1())+". Round robin in Groups "+gn.slice(0,-1).join(", ")+" and "+gn[gn.length-1]+" on three courts.",n===tot?"Complete":n?"In progress":"Not started",n===tot?"done":n?"live":"",n/tot*100,n+" of "+tot+" matches played");
  h+='<div class="sec"><span class="bowi"></span>Group tables</div>';
- S.groups.forEach(function(g,gi){var rows=rank(g,S.matches,"g:"),gt=g.length*(g.length-1)/2;
+ S.groups.forEach(function(g,gi){var rows=rank(g,S.matches,"g:"),gt=liveMs().filter(function(m){return m.g===gi}).length;
   h+='<div class="card"><h2>Group '+gn[gi]+'</h2><div class="sc"><table><tr><th>#</th><th>Player</th><th>P</th><th>W</th><th>L</th><th>Games</th><th>+/−</th><th>Pts</th></tr>'+
   rows.map(function(r,i){return'<tr class="'+(zm[r.id]||'')+'"><td>'+(i+1)+'</td><td class="pn"><div class="pn"><b>'+(i===0&&r.P>0?'<span class="dot"></span>':'')+esc(nm(r.id))+'</b></div><div class="ps"><span>'+code(r.id)+'</span>'+formDots(r)+'</div></td><td class="dim">'+r.P+'</td><td>'+r.W+'</td><td>'+r.L+'</td><td class="dim">'+r.GF+'-'+r.GA+'</td><td>'+(r.D>0?'+':'')+r.D+'</td><td><span class="pt">'+r.Pts+'</span></td></tr>'}).join("")+
-  '</table></div><div class="note" style="margin-top:8px">'+gDone(gi)+' of '+gt+' matches played. Each player plays '+(g.length-1)+' matches.</div></div>'});
+  '</table></div><div class="note" style="margin-top:8px">'+gDone(gi)+' of '+gt+' matches played. '+(g.some(isOut)?g.filter(isOut).map(nm).join(', ')+' withdrew. Their matches are left blank and don\u2019t count for anyone.':'Each player plays '+(g.length-1)+' matches.')+'</div></div>'});
  h+=legend();
  h+='<div class="sec"><span class="bowi"></span>Group fixtures</div>';
  if(admin)h+='<div class="note" style="margin-bottom:10px">Type each score as games won, first player first, like <b>6-4</b>. A set that goes to a tiebreak is <b>7-6</b>, and you can add the tiebreak points like <b>7-6(5)</b>. Scores save when you tap away and show for everyone straight away.</div><button class="btn g sm" id="exp" style="margin-bottom:12px">Export fixtures to Word</button>';
  h+=whoCard();
  var L=S.matches.filter(function(m){return!who||m.a===who||m.b===who}).sort(function(a,b){return a.w-b.w||a.c-b.c}),w=0,day="",s='<div class="card">';
  L.forEach(function(m){if(m.w!==w){w=m.w;var d=dayOf(w);if(d!==day){day=d;s+='<div class="dayh">'+d+'</div>'}s+='<h3>Wave '+w+'</h3>'}
-  s+=matchRow(m.id,nm(m.a),nm(m.b),m.sc,{court:"Court "+m.c,tag:"Group "+gn[m.g],ac:code(m.a),bc:code(m.b)})});
+  s+=matchRow(m.id,dnm(m,m.a),dnm(m,m.b),m.sc,{blank:blankM(m),court:"Court "+m.c,tag:"Group "+gn[m.g],ac:isOut(m.a)?"":code(m.a),bc:isOut(m.b)?"":code(m.b)})});
  return h+(L.length?s+'</div>':'<div class="card note">No group matches for this player.</div>')}
 
 /* ---------- Stage 2: standings and seeding ---------- */
 function vStand(){if(!S.groups.length)return empty();
- var n=nGroupDone(),tot=S.matches.length,done=allDone(),rows=overall(),N=S.players.length,h="";
+ var n=nGroupDone(),tot=liveMs().length,done=allDone(),rows=overall(),N=nActive(),h="";
  h+=banner(2,"Rankings and seeding","All "+N+" players ranked together to set the divisions.",done?"Seeds set":n?"Provisional":"Waiting",done?"done":n?"live":"",n/tot*100,done?"Group stage finished. These seeds are final.":"Seeds lock once all "+tot+" group matches are finished ("+n+" done).");
  h+='<div class="card note"><b style="color:var(--tx)">How players are ranked.</b> Smaller groups play fewer matches, so everyone is ranked on rates, not totals: first win percentage, then average games difference per match, then average games won per match, then head-to-head. Points (3 per win) are shown for fun and don’t decide the order.</div>';
  h+='<div class="sec"><span class="bowi"></span>Overall ranking</div><div class="card"><div class="sc"><table><tr><th>#</th><th>Player</th><th>P</th><th>W</th><th>Win %</th><th>Avg +/−</th><th>Avg G</th><th>Pts</th></tr>';
- var bands={0:["pl","Platinum","Seeds 1 to 4"],4:["gd","Gold","Seeds 5 to 8"],8:["sv","Silver","Seeds 9 to "+(N>=14?12:N)]};if(N>=14)bands[12]=["bz","Bronze","Seeds 13 and 14"];
+ var bands={0:["pl","Platinum","Seeds 1 to 4"],4:["gd","Gold","Seeds 5 to 8"],8:["sv","Silver","Seeds 9 to "+(S.players.length>=14&&N>=14?12:N)]};if(S.players.length>=14&&N>=14)bands[12]=["bz","Bronze","Seeds 13 and 14"];
  rows.forEach(function(r,i){
   if(bands[i])h+='<tr class="band"><td colspan="8"><span class="chip '+bands[i][0]+'">'+bands[i][1]+'</span>'+bands[i][2]+'</td></tr>';
   h+='<tr class="d-'+zoneOf(i)+'"><td>'+(i+1)+'</td><td class="pn"><div class="pn"><b>'+esc(nm(r.id))+'</b>'+(r.unres&&done?' <span class="eq" title="Level with another player">=</span>':'')+'</div><div class="ps"><span>'+code(r.id)+'</span>'+formDots(r)+'</div></td><td class="dim">'+r.P+'</td><td>'+r.W+'</td><td>'+(r.P?Math.round(r.wp*100)+'%':'–')+'</td><td>'+(r.P?(r.ad>0?'+':'')+r.ad.toFixed(1):'–')+'</td><td class="dim">'+(r.P?r.ag.toFixed(1):'–')+'</td><td><span class="pt">'+r.Pts+'</span></td></tr>'});
@@ -484,8 +507,8 @@ function champs(){var out="";
  return out}
 function vDivs(){if(!S.groups.length)return empty();
  var done=allDone(),D=divs(),nd=nDivDone(),tot=D.length,gw=GW(),N=S.players.length,maxW=Math.max.apply(null,D.map(function(d){return d.w})),h="";
- h+=banner(3,"Divisions",D2()+". Platinum, Gold, Silver"+(N>=14?" and Bronze":"")+" finish on "+maxW+" waves (waves "+(gw+1)+" to "+(gw+maxW)+").",nd===tot?"Complete":nd?"In progress":done?"Ready":"Opens after the group stage",nd===tot?"done":nd?"live":"",nd/tot*100,nd+" of "+tot+" matches played");
- if(!done)h+='<div class="card note" style="margin-top:12px">The divisions are set once all '+S.matches.length+' group matches are finished ('+nGroupDone()+' done so far). Until then the slots show seed numbers.</div>';
+ h+=banner(3,"Divisions",D2()+". Platinum, Gold, Silver"+(dv("brf")?" and Bronze":"")+" finish on "+maxW+" waves (waves "+(gw+1)+" to "+(gw+maxW)+").",nd===tot?"Complete":nd?"In progress":done?"Ready":"Opens after the group stage",nd===tot?"done":nd?"live":"",nd/tot*100,nd+" of "+tot+" matches played");
+ if(!done)h+='<div class="card note" style="margin-top:12px">The divisions are set once all '+liveMs().length+' group matches are finished ('+nGroupDone()+' done so far). Until then the slots show seed numbers.</div>';
  h+=champs();
  h+='<div class="seg" style="margin-top:12px"><button data-sv="div" class="'+(satView==="div"?'on':'')+'">By division</button><button data-sv="wave" class="'+(satView==="wave"?'on':'')+'">By wave</button></div>';
  if(admin)h+='<div class="note" style="margin-bottom:10px">Scores work the same as the group stage: <b>6-4</b>, or <b>7-6</b> for a tiebreak.</div>';
@@ -493,13 +516,13 @@ function vDivs(){if(!S.groups.length)return empty();
  if(satView==="wave"){var s="",any=false;
   for(var w=1;w<=maxW;w++){var rows=D.filter(function(d){return d.w===w}).sort(function(a,b){return a.c-b.c}).map(function(d){return dRow(d,true)}).join("");if(!rows)continue;s+='<h3 style="'+(any?'':'margin-top:0')+'">Wave '+(gw+w)+'</h3>'+rows;any=true}
   return h+(any?'<div class="card"><h2>'+D2()+' schedule</h2>'+s+'</div>':'<div class="card note">No division matches for this player.</div>')}
- var card=function(k,title,sub,groups,extra){var body=groups.map(function(g){var r=g[1].map(function(id){return dRow(dv(id),false)}).join("");return r?(g[0]?'<h3>'+g[0]+'</h3>':'')+r:""}).join("");
+ var card=function(k,title,sub,groups,extra){var body=groups.map(function(g){var r=g[1].filter(function(id){return dv(id)}).map(function(id){return dRow(dv(id),false)}).join("");return r?(g[0]?'<h3>'+g[0]+'</h3>':'')+r:""}).join("");
   return body?'<div class="card dv dv-'+k+'"><h2>'+title+'</h2><p class="note" style="margin:0 0 2px">'+sub+'</p>'+(extra||"")+body+'</div>':""};
  var rrTable=function(k){var sr=rrRows(k);if(!sr||who)return"";
   return'<div class="sc" style="margin-top:6px"><table><tr><th>#</th><th>Player</th><th>P</th><th>W</th><th>L</th><th>+/−</th><th>Pts</th></tr>'+sr.map(function(r,i){return'<tr class="d-'+k+'"><td>'+(i+1)+'</td><td class="pn"><div class="pn"><b>'+esc(nm(r.id))+'</b></div></td><td class="dim">'+r.P+'</td><td>'+r.W+'</td><td>'+r.L+'</td><td>'+(r.D>0?'+':'')+r.D+'</td><td><span class="pt">'+r.Pts+'</span></td></tr>'}).join("")+'</table></div>'+tiePanel(sr,RR[k].p,rrDone(k))};
  h+=card("pl","Platinum","Seeds 1 to 4. No third-place playoff, the losing semi-finalists share third.",[["Semi-finals",["plsf1","plsf2"]],["Final",["plf"]]]);
  h+=card("gd","Gold","Seeds 5 to 8. No third-place playoff, the losing semi-finalists share third.",[["Semi-finals",["gsf1","gsf2"]],["Final",["gf"]]]);
- if(N>=14){h+=card("sv","Silver","Seeds 9 to 12. No third-place playoff, the losing semi-finalists share third.",[["Semi-finals",["ssf1","ssf2"]],["Final",["slf"]]]);
+ if(N>=14){h+=card("sv","Silver",(nActive()>=14?"Seeds 9 to 12.":"Seeds 9 to 13. Seeds 12 and 13 play off for the last semi-final place.")+" No third-place playoff, the losing semi-finalists share third.",[["Play-in",["sip"]],["Semi-finals",["ssf1","ssf2"]],["Final",["slf"]]]);
   h+=card("bz","Bronze","Seeds 13 and 14 play a single final.",[["",["brf"]]])}
  else h+=card("sv","Silver","Seeds 9 to "+N+" play each other once. The best record wins.",[["Round robin",["sr1","sr2","sr3"]]],rrTable("sv"));
  return h}
@@ -514,6 +537,7 @@ function vSetup(){var N=S.players.length,names=S.players.map(function(p){return 
  '<button class="btn" id="gen">Generate groups and fixtures</button><p class="note">Makes Group A (4), Group B (4) and Group C (3) and the full first-day schedule. The divisions fill in on their own once the group scores are entered. This clears all scores. With a seeded draw, list players from strongest to weakest.</p><div class="err" id="gerr"></div></div>';
  if(S.players.length){
   h+='<div class="card"><h2>Export</h2><p class="note" style="margin-top:0">Download the groups, the group fixtures and the division schedule as a Word document. Any scores already entered are included.</p><button class="btn" id="exp">Download Word document</button></div>';
+  h+='<div class="card"><h2>Withdrawn players</h2><p class="note" style="margin-top:0">A withdrawn player is removed from the tables, rankings and divisions. Their matches stay as blank games, and any scores they played are cleared so nobody’s record includes them.</p>'+S.groups.map(function(g,gi){return g.map(function(id,i){return'<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><b>'+String.fromCharCode(65+gi)+(i+1)+'</b><span style="flex:1">'+esc(nm(id))+(isOut(id)?' <small>(withdrawn)</small>':'')+'</span><button class="btn g sm" data-wd="'+id+'">'+(isOut(id)?'Restore':armWd===id?'Tap again to clear '+nSc(id)+' score(s)':'Withdraw')+'</button></div>'}).join("")}).join("")+'</div>';
   h+='<div class="card"><h2>Fix a name</h2><p class="note" style="margin-top:0">Change a spelling without redrawing. Scores stay.</p>'+S.groups.map(function(g,gi){return g.map(function(id,i){var c=String.fromCharCode(65+gi)+(i+1);return'<div class="rn"><b>'+c+'</b><input type="text" data-nm="'+id+'" value="'+esc(nm(id))+'" aria-label="Name for '+c+'"></div>'}).join("")}).join("")+'</div>'}
  return h+'<div class="card"><h2>Reset</h2><button class="btn d" id="rs">'+(armed?'Tap again to erase everything':'Reset tournament')+'</button></div><div class="card"><button class="btn g" id="logout">Sign out</button></div>'}
 function vLogin(){return'<div class="card"><h2>Admin sign in</h2><p class="note">Only the organiser needs this. Everyone else can just watch.</p><label for="em">Email</label><input type="text" id="em" autocomplete="username" inputmode="email"><div style="height:8px"></div><label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password"><div style="height:12px"></div><button class="btn" id="login">Sign in</button><div class="err" id="lerr"></div></div>'}
@@ -538,25 +562,25 @@ function wtable(widths,head,rows){var bd=function(n){return'<w:'+n+' w:val="sing
  '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>'+head.map(function(t,i){return wcell([{t:t}],widths[i],"D6336C",true)}).join("")+'</w:tr>'+
  rows.map(function(r,ri){return'<w:tr><w:trPr><w:cantSplit/></w:trPr>'+r.map(function(c,i){return wcell(c,widths[i],i===0?"FDE3EC":(ri%2?"FFF8FB":""))}).join("")+'</w:tr>'}).join("")+'</w:tbl>'}
 function exportDoc(){if(!S.groups.length)return;
- var DC={pl:"6F63B8",gd:"A87400",sv:"707987",bz:"9A5B2A"},h2=function(t,pb){return wp(t,{b:1,sz:30,color:"C2185B",before:pb?0:320,after:100,keep:1,pb:pb})},B=[],gw=GW(),fw=FW(),N=S.players.length,D=divs(),gn=gNames();
+ var DC={pl:"6F63B8",gd:"A87400",sv:"707987",bz:"9A5B2A"},h2=function(t,pb){return wp(t,{b:1,sz:30,color:"C2185B",before:pb?0:320,after:100,keep:1,pb:pb})},B=[],gw=GW(),fw=FW(),N=nActive(),D=divs(),gn=gNames();
  var score=function(sc){var r=parse(sc);return r.done||r.live?[{t:r.a+"–"+r.b+(r.tb?" ("+r.tb+")":"")+(r.live?" (in progress)":""),b:1,color:"D6336C"}]:[]};
  B.push(wp("Tennis Tournament",{b:1,sz:48,color:"C2185B",after:40}));
  B.push(wp("Groups and fixtures. One set to 6 games, three courts.",{sz:22,color:"86566D",after:120}));
  B.push(h2("Groups"));
  var nG=S.groups.length,wd=Math.floor(9600/nG),mx=Math.max.apply(null,S.groups.map(function(g){return g.length})),ws=[],rowsG=[],i;
  for(i=0;i<nG;i++)ws.push(wd);
- for(i=0;i<mx;i++)rowsG.push(S.groups.map(function(g,gi){return g[i]?[{t:gn[gi]+(i+1)+"   "+nm(g[i])}]:[{t:""}]}));
+ for(i=0;i<mx;i++)rowsG.push(S.groups.map(function(g,gi){return g[i]&&!isOut(g[i])?[{t:gn[gi]+(i+1)+"   "+nm(g[i])}]:[{t:""}]}));
  B.push(wtable(ws,gn.map(function(x){return"Group "+x}),rowsG));
  var gtab=function(from,to){var rows=[];for(var w=from;w<=to;w++){var row=[[{t:"Wave "+w,b:1}]];
    [1,2,3].forEach(function(c){var m=S.matches.find(function(x){return x.w===w&&x.c===c});
-    row.push(m?[{t:nm(m.a)+" vs "+nm(m.b),b:1},{t:"Group "+gn[m.g]+" ("+code(m.a)+" v "+code(m.b)+")",sz:16,color:"86566D"}].concat(score(m.sc)):[{t:"–"}])});rows.push(row)}
+    row.push(m?[{t:dnm(m,m.a)+" vs "+dnm(m,m.b),b:1},{t:"Group "+gn[m.g]+(blankM(m)?" (no match)":" ("+code(m.a)+" v "+code(m.b)+")"),sz:16,color:"86566D"}].concat(score(m.sc)):[{t:"–"}])});rows.push(row)}
   return wtable([1300,2780,2780,2780],["","Court 1","Court 2","Court 3"],rows)};
  B.push(h2(D1()+": group stage"));
- B.push(wp("Everyone plays a round robin in their group. "+S.matches.length+" matches in total"+(gw>fw?", "+fw+" waves on "+D1()+" and the rest on "+D2()+" morning":"")+".",{sz:20,color:"86566D",after:100}));
+ B.push(wp("Everyone plays a round robin in their group. "+liveMs().length+" matches in total"+(gw>fw?", "+fw+" waves on "+D1()+" and the rest on "+D2()+" morning":"")+".",{sz:20,color:"86566D",after:100}));
  B.push(gtab(1,fw));
  if(gw>fw){B.push(h2(D2()+": group stage (continued)",true));B.push(gtab(fw+1,gw))}
  B.push(h2(D2()+": divisions",gw>fw?false:true));
- B.push(wp("All "+N+" players are ranked after the group stage by win percentage, then average games difference per match, then average games won per match. Seeds 1 to 4 play Platinum and 5 to 8 play Gold, each with semi-finals and a final. "+(N>=14?"Seeds 9 to 12 play Silver (semi-finals and a final) and seeds 13 and 14 play a single Bronze final.":"Seeds 9 to "+N+" play Silver, a round robin."),{sz:20,color:"86566D",after:100}));
+ B.push(wp("All "+N+" players are ranked after the group stage by win percentage, then average games difference per match, then average games won per match. Seeds 1 to 4 play Platinum and 5 to 8 play Gold, each with semi-finals and a final. "+(S.players.length>=14?"Seeds 9 to 12 play Silver (semi-finals and a final)"+(dv("brf")?" and seeds 13 and 14 play a single Bronze final.":". Seeds 12 and 13 play off for the last Silver semi-final place."):"Seeds 9 to "+N+" play Silver, a round robin."),{sz:20,color:"86566D",after:100}));
  var maxW=Math.max.apply(null,D.map(function(d){return d.w})),sa=[];
  for(var w=1;w<=maxW;w++){var row=[[{t:"Wave "+(gw+w),b:1}]];
   [1,2,3].forEach(function(c){var d=D.find(function(x){return x.w===w&&x.c===c});
@@ -579,6 +603,7 @@ function readNames(){return document.getElementById("names").value.split("\n").m
 document.addEventListener("click",function(e){var t=e.target.closest("button");if(!t)return;
  if(t.dataset.t){tab=t.dataset.t;armed=false;armGen=false;render();return}
  if(t.dataset.sv){satView=t.dataset.sv;render();return}
+ if(t.dataset.wd){var wid=t.dataset.wd,ix=S.out.indexOf(wid);if(ix>-1){S.out.splice(ix,1);armWd=""}else{if(nSc(wid)&&armWd!==wid){armWd=wid;render();return}armWd="";S.out.push(wid);S.matches.forEach(function(m){if(m.a===wid||m.b===wid)m.sc=""})}save();render();return}
  if(t.id==="exp"){exportDoc();return}
  if(t.id==="addp"){var nn=document.getElementById("newn").value.split("\n").map(function(x){return x.trim()}).filter(Boolean),ae=document.getElementById("aerr");
   var ar=addPlayers(nn);if(ar){ae.textContent=ar;return}
